@@ -1,6 +1,9 @@
 use std::fs;
 use std::error::Error;
 use std::mem::take;
+mod titles;
+use titles::STORY_TITLES;
+use std::collections::HashSet;
 
 fn main() ->Result<(), Box<dyn Error>> {
     //打开文件
@@ -14,37 +17,43 @@ fn main() ->Result<(), Box<dyn Error>> {
     // 建立段落行尾标点符号数组
     let punctuation_marks = ['。', '？', '！', '：', '”', '…'];
     let blacklist = ['·', '−', 'b', '√', 'i'];
+    // 使用HashSet来存储目录白名单，为第三步提供快速查找
+    let titles_set: HashSet<&str> = STORY_TITLES.iter().cloned().collect();
     //开始循环，逐行提取
-    for line in lines {
-        // 先去掉行首尾空格，将&str 修改为 mut string，后面涉及Write权限
+    for line in lines{
         let mut trimmed_line = line.trim().to_string();
-        // 使用｛变量重用｝，清洗ocr乱码
-        trimmed_line = trimmed_line.chars().filter(|c| !blacklist.contains(c)).collect();
-        // 清除ocr 分隔线
-        if trimmed_line.contains("---"){
-            trimmed_line = trimmed_line.replace("---", "");
-        }
-        // 判断此行是否为空，为空则不执行后续代码，回到for循环开头，执行下一行
-        if trimmed_line.is_empty(){
+
+        // 第一步：
+        // 数据清洗：去空格、过滤黑名单字符、抹除分割线，去掉图片行
+        if trimmed_line.is_empty()||trimmed_line.contains(".png")||trimmed_line.contains("---"){
             continue;
         }
-        // 判断行是否为标题，设置标题特征“以#开头”
-        if trimmed_line.starts_with('#'){
-            // 在处理标题前，先确保buffer里面的内容为空，否则标题跑到上一行的行尾了
+        trimmed_line = trimmed_line.chars().filter(|c| !blacklist.contains(c)).collect();
+
+        // 第二步：
+        // 捕获带有markdown标记“#”的行，跳过后面代码，进入下一行的循环
+        if trimmed_line.starts_with("#"){
             if !buffer.is_empty(){
-                result.push(take(&mut buffer));//.take()方法确保buffer为空
+                result.push(take(&mut buffer));
             }
-            // trimmed_line是&str，是指针，用.to_string方法复制标题数据到result
             result.push(trimmed_line);
-            continue;// 标题加入result后，不走后面代码，直接返回for循环开头，处理下一行了
+            continue;
         }
-        // 将去除首尾空格的行存入buffer
+        // 第三步：
+        // 捕获真正的标题行，加上“#”标记，跳过后面代码，进入下一行循环
+        if titles_set.contains(trimmed_line.as_str()){
+            if !buffer.is_empty(){
+                result.push(take(&mut buffer));
+            }
+            trimmed_line = format!("# {}", trimmed_line);
+            result.push(trimmed_line);
+            continue;
+        } 
+        // 第四步：
+        // 捕获普通段落文本行，检查行尾标点，是不是段落结束
         buffer.push_str(&trimmed_line);
-        // 找到行尾字符
-        let last_char: char = buffer.chars().last().ok_or("Empty line")?;
-        // 判断行尾字符是不是与punctuation里的元素匹配，是则为段落结尾，直接放进result，否则不用写else
+        let last_char = buffer.chars().last().ok_or("empty line")?;
         if punctuation_marks.contains(&last_char){
-            //使用.take()方法，交换地址，而不交换数据
             result.push(take(&mut buffer));
         }
     }
@@ -59,4 +68,3 @@ fn main() ->Result<(), Box<dyn Error>> {
     }
     Ok(())
 }
-
